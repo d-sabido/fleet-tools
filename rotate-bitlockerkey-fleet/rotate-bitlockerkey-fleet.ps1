@@ -70,7 +70,7 @@ function Get-RecoveryProtectors {
 function Write-ProtectorState {
     param([string]$Label)
     $all = (Get-BitLockerVolume -MountPoint $MountPoint).KeyProtector
-    Write-Log "$Label - $(@($all).Count) key protector(s) on ${MountPoint}:"
+    Write-Log "$Label - $(@($all).Count) key protector(s) on ${MountPoint}"
     foreach ($p in $all) { Write-Log "    $($p.KeyProtectorType)  $($p.KeyProtectorId)" }
 }
 
@@ -142,7 +142,10 @@ try {
     $oldIds = @(Get-RecoveryProtectors | ForEach-Object KeyProtectorId)
     Write-Log "Existing recovery password protector(s): $(if ($oldIds) { $oldIds -join ', ' } else { 'none' })"
 
-    Add-BitLockerKeyProtector -MountPoint $MountPoint -RecoveryPasswordProtector | Out-Null
+    # This cmdlet prints the full recovery password as a warning ("ACTIONS REQUIRED"),
+    # which Fleet would capture in the script output. Suppress the warning stream.
+    Add-BitLockerKeyProtector -MountPoint $MountPoint -RecoveryPasswordProtector `
+        -WarningAction SilentlyContinue 3>$null | Out-Null
 
     $newProtector = @(Get-RecoveryProtectors | Where-Object { $_.KeyProtectorId -notin $oldIds })
     if ($newProtector.Count -ne 1) {
@@ -184,6 +187,10 @@ try {
             Write-Log "No response from Fleet: $($_.Exception.Message)" 'ERROR'
         }
     }
+    finally {
+        $body = $null
+    }
+
     # Only a 204 is success, and only a 4xx is a definite rejection. Everything else
     # (no response, redirects, 5xx from Fleet or a proxy, other 2xx) is unknown,
     # because Fleet may have stored the key.
@@ -195,9 +202,6 @@ try {
     }
     elseif ($status) {
         Write-Log "HTTP $status doesn't confirm whether Fleet stored the key; treating the outcome as unknown" 'WARN'
-    }
-    finally {
-        $body = $null
     }
     Write-Log "Escrow outcome: $outcome"
 
