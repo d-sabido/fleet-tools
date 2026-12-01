@@ -1,10 +1,12 @@
+# Please don't delete. This script is referenced in the guide here:
+# https://fleetdm.com/guides/rotate-bitlocker-recovery-keys-with-a-script
 <#
 .SYNOPSIS
     Rotates the BitLocker recovery password on the OS volume and escrows the new
     one to Fleet through the same agent endpoint fleetd uses.
 
 .DESCRIPTION
-    UNSUPPORTED. This calls an internal fleetd endpoint:
+    This calls an internal fleetd endpoint:
         POST /api/fleet/orbit/disk_encryption_key
         { "orbit_node_key": "...", "encryption_key": "<base64>", "client_error": "" }
     Fleet answers 204 No Content on success and logs an
@@ -14,6 +16,9 @@
     Re-check client/orbit_client.go and server/service/orbit.go after every upgrade.
 
     Order of operations, so the drive always has a recovery key Fleet can show:
+      0. Confirm Fleet's disk encryption status for the host is "verified", through
+         the device endpoint Fleet Desktop uses (GET /api/latest/fleet/device/{token}).
+         Fleet skips storing keys when disk encryption is off but still answers 204.
       1. Add a new recovery password protector.
       2. Escrow it to Fleet.
       3a. Fleet confirmed (204)        -> remove the old recovery passwords.
@@ -26,7 +31,8 @@
     Every step is logged to standard output so it appears in Fleet's script output.
     The fleetd node key is never logged, and only the first and last groups of the
     recovery password are logged (e.g. 123456-******-...-******-654321).
-    Exit code 0 = rotated and escrowed, 1 = failed (see the log for the state left behind).
+    Exit code 0 = rotated, escrowed, and every old recovery password removed;
+    1 = failed or incomplete (see the log for the state left behind).
 #>
 #Requires -RunAsAdministrator
 $ErrorActionPreference = 'Stop'
@@ -56,8 +62,10 @@ function Get-FleetdSetting {
     foreach ($line in @($svc.Environment)) {
         if ($line -match "^$EnvName=(.+)$") { return @{ Value = $Matches[1].Trim(); Source = "service Environment ($EnvName)" } }
     }
-    if ($svc.ImagePath -match "--$FlagName[=\s]+`"?([^`"\s]+)") {
-        return @{ Value = $Matches[1].Trim(); Source = "service ImagePath (--$FlagName)" }
+    # Quoted values can contain spaces (e.g. --root-dir="C:\Program Files\Orbit").
+    if ($svc.ImagePath -match "--$FlagName(?:=|\s+)(?:`"([^`"]*)`"|([^`"\s]+))") {
+        # Only one of the two groups matches; joining them avoids a $null for an empty quoted value.
+        return @{ Value = "$($Matches[1])$($Matches[2])".Trim(); Source = "service ImagePath (--$FlagName)" }
     }
     return $null
 }
@@ -114,8 +122,9 @@ try {
     }
     Write-Log "Volume: $MountPoint"
 
-    $NodeKeyPath = Join-Path $OrbitRoot 'secret-orbit-node-key.txt'
-    $EscrowUri   = "$FleetUrl/api/fleet/orbit/disk_encryption_key"
+    $NodeKeyPath     = Join-Path $OrbitRoot 'secret-orbit-node-key.txt'
+    $DeviceTokenPath = Join-Path $OrbitRoot 'identifier'
+    $EscrowUri       = "$FleetUrl/api/fleet/orbit/disk_encryption_key"
 
     # ----------------------------- preflight ---------------------------------
     Write-Log "Step 0: preflight checks"
@@ -135,6 +144,43 @@ try {
     $nodeKey = (Get-Content -Raw -Path $NodeKeyPath).Trim()
     # Add TLS 1.2 to the allowed protocols without removing newer ones (e.g. TLS 1.3).
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+    # The escrow endpoint answers 204 without storing anything when disk encryption
+    # is off for the host's fleet, and it can't confirm which key it stored. Fleet
+    # reports a BitLocker status only when disk encryption is on, so require
+    # "verified" (Fleet holds a working key) before changing anything.
+    if (-not (Test-Path $DeviceTokenPath)) {
+        throw "fleetd device token not found at $DeviceTokenPath. No changes made."
+    }
+    $deviceToken = (Get-Content -Raw -Path $DeviceTokenPath).Trim()
+    Write-Log "Checking the host's disk encryption status in Fleet"
+    $deStatus = $null
+    try {
+        # The token is part of the URL, so never log the URL or the raw exception.
+        $resp = Invoke-WebRequest -Uri "$FleetUrl/api/latest/fleet/device/$deviceToken`?exclude_software=true" `
+            -Method Get -UseBasicParsing -TimeoutSec 60 -MaximumRedirection 0
+        $deviceStatus = [int]$resp.StatusCode
+        if ($deviceStatus -eq 200) {
+            $deStatus = ($resp.Content | ConvertFrom-Json).host.mdm.os_settings.disk_encryption.status
+        }
+    }
+    catch {
+        $deviceStatus = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { $null }
+    }
+    finally {
+        $deviceToken = $null
+        $resp = $null
+    }
+    if ($deviceStatus -ne 200) {
+        throw "Could not read the host's disk encryption status from Fleet ($(if ($deviceStatus) { "HTTP $deviceStatus" } else { 'no response' })). No changes made."
+    }
+    if (-not $deStatus) {
+        throw "Fleet reports no disk encryption status for this host, so it wouldn't store a new key. Turn on disk encryption for the host's fleet. No changes made."
+    }
+    if ($deStatus -ne 'verified') {
+        throw "Fleet's disk encryption status for this host is '$deStatus'. Only rotate when it's 'verified'. No changes made."
+    }
+    Write-Log "Fleet disk encryption status: verified"
     Write-ProtectorState "Before rotation"
 
     # -------------------------- 1. add new protector -------------------------
@@ -221,12 +267,15 @@ try {
                 }
             }
             Write-ProtectorState "After rotation"
-            if ($failedRemovals -gt 0) {
-                Write-Log "New key escrowed, but $failedRemovals old protector(s) remain and still unlock the drive." 'WARN'
-            }
-            Write-Log "SUCCESS: recovery key rotated and escrowed. New protector ID: $newId"
             Write-Log "Key Fleet should now show (masked): $keyForLog"
-            $exitCode = 0
+            if ($failedRemovals -gt 0) {
+                # The old key still unlocks the drive, so the shared key isn't invalidated yet.
+                Write-Log "FAILED: new key escrowed, but $failedRemovals old protector(s) remain and still unlock the drive. New protector ID: $newId. Run the script again to remove them." 'ERROR'
+            }
+            else {
+                Write-Log "SUCCESS: recovery key rotated and escrowed. New protector ID: $newId"
+                $exitCode = 0
+            }
         }
         'rejected' {
             Remove-BitLockerKeyProtector -MountPoint $MountPoint -KeyProtectorId $newId | Out-Null
