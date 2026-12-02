@@ -1,0 +1,20 @@
+<!--
+Windows Baseline - Remove Store Apps
+This profile will automatically remove Microsoft Store apps that have a value of 
+"true".
+
+Prior to deploying this profile, make sure to review the list of applications and 
+adjust values based off of your requirements.
+-->
+<Replace>
+  <CmdID>1</CmdID>
+  <Item>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/ApplicationManagement/RemoveDefaultMicrosoftStorePackages</LocURI>
+    </Target>
+    <Meta>
+      <Format xmlns="syncml:metinf">chr</Format>
+    </Meta>
+    <Data>&lt;enabled/&gt;&lt;data id="WindowsFeedbackHub" value="true"/&gt;&lt;data id="MicrosoftOfficeHub" value="true"/&gt;&lt;data id="Clipchamp" value="false"/&gt;&lt;data id="Copilot" value="false"/&gt;&lt;data id="BingNews" value="true"/&gt;&lt;data id="Photos" value="false"/&gt;&lt;data id="MicrosoftSolitaireCollection" value="true"/&gt;&lt;data id="MicrosoftStickyNotes" value="false"/&gt;&lt;data id="MSTeams" value="false"/&gt;&lt;data id="Todo" value="false"/&gt;&lt;data id="BingWeather" value="true"/&gt;&lt;data id="OutlookForWindows" value="false"/&gt;&lt;data id="Paint" value="false"/&gt;&lt;data id="QuickAssist" value="true"/&gt;&lt;data id="ScreenSketch" value="false"/&gt;&lt;data id="DynamicRemovalList" value="Microsoft.PowerAutomateDesktop_8wekyb3d8bbwe&amp;#xF000;Microsoft.Getstarted_8wekyb3d8bbwe"/&gt;&lt;data id="WindowsCalculator" value="false"/&gt;&lt;data id="WindowsCamera" value="false"/&gt;&lt;data id="MediaPlayer" value="false"/&gt;&lt;data id="WindowsNotepad" value="false"/&gt;&lt;data id="WindowsSoundRecorder" value="false"/&gt;&lt;data id="WindowsTerminal" value="false"/&gt;&lt;data id="GamingApp" value="true"/&gt;&lt;data id="XboxIdentityProvider" value="true"/&gt;&lt;data id="XboxSpeechToTextOverlay" value="true"/&gt;&lt;data id="XboxTCUI" value="true"/&gt;</Data>
+  </Item>
+</Replace>

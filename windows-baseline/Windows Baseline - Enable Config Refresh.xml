@@ -1,0 +1,31 @@
+<!--
+Windows Baseline - Enable Config Refresh
+This profile will enable Config Refresh on a 90-minute cadence (default).
+
+Adjust the cadence based on your requirements. Min: 30, max: 1440 in minutes
+-->
+<Replace>
+  <CmdID>1</CmdID>
+  <Item>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/DMClient/Provider/Fleet/ConfigRefresh/Enabled</LocURI>
+    </Target>
+    <Meta>
+      <Format xmlns="syncml:metinf">bool</Format>
+    </Meta>
+    <Data>true</Data>
+  </Item>
+</Replace>
+<!-- Refresh cadence -->
+<Replace>
+  <CmdID>2</CmdID>
+  <Item>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/DMClient/Provider/Fleet/ConfigRefresh/Cadence</LocURI>
+    </Target>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Data>90</Data>
+  </Item>
+</Replace>
